@@ -418,9 +418,10 @@ def _enhance(
     )
     model_inputs = _pad_inputs_for_attention_alignment(model_inputs, pad_token_id)
 
+    devices = [model.device] if model.device.type == "cuda" else []
     with (
         torch.inference_mode(),
-        torch.random.fork_rng(devices=[model.device]),
+        torch.random.fork_rng(devices=devices),
         torch.autocast(device_type=model.device.type, dtype=model.dtype),
     ):
         torch.manual_seed(seed)
