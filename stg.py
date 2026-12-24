@@ -13,6 +13,19 @@ from comfy.model_patcher import ModelPatcher
 from .nodes_registry import comfy_node
 
 
+def _masked_std(value, denoise_mask):
+    """Std over the tokens actually being denoised (fixed/conditioning tokens excluded)."""
+    if denoise_mask is None:
+        return value.std()
+    mask = denoise_mask.to(device=value.device) > 0
+    if mask.shape != value.shape:
+        mask = torch.broadcast_to(mask, value.shape)
+    flat_mask = mask.reshape(-1)
+    if int(flat_mask.sum()) < 2:
+        return value.std()
+    return value.reshape(-1)[flat_mask].std()
+
+
 def stg(
     noise_pred_pos,
     noise_pred_neg,
@@ -20,6 +33,7 @@ def stg(
     cfg_scale,
     stg_scale,
     rescale_scale,
+    denoise_mask=None,
 ):
     noise_pred = (
         noise_pred_pos
@@ -27,7 +41,9 @@ def stg(
         + stg_scale * (noise_pred_pos - noise_pred_pertubed)
     )
     if rescale_scale != 0:
-        factor = noise_pred_pos.std() / noise_pred.std()
+        pos_std = _masked_std(noise_pred_pos, denoise_mask)
+        pred_std = _masked_std(noise_pred, denoise_mask)
+        factor = pos_std / pred_std.clamp(min=1e-8)
         factor = rescale_scale * factor + (1 - rescale_scale)
         noise_pred = noise_pred * factor
     return noise_pred
